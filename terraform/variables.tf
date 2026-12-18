@@ -13,7 +13,7 @@ variable "project" {
 variable "max_upload_mb" {
   type        = number
   description = "Maximale bestandsgrootte in MB"
-  default     = 50
+  default     = 60
 }
 
 variable "vpc_cidr" {
