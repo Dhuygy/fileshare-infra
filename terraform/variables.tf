@@ -13,7 +13,7 @@ variable "project" {
 variable "max_upload_mb" {
   type        = number
   description = "Maximale bestandsgrootte in MB"
-  default     = 60
+  default     = 50
 }
 
 variable "vpc_cidr" {
@@ -22,7 +22,7 @@ variable "vpc_cidr" {
   default     = "10.0.0.0/16"
 }
 
-variable "nat_per_az" {
+variable "nat_per_az" { 
   type        = bool
   description = "true = NAT gateway per AZ (robuuster), false = één NAT gateway (goedkoper)"
   default     = false
