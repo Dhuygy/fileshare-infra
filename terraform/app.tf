@@ -70,6 +70,14 @@ resource "aws_s3_object" "web" {
   source     = data.archive_file.web.output_path
   depends_on = [aws_s3_bucket_versioning.artifacts]
 
+  # Geen standaardtags: pipeline 2 vervangt dit bestand, en dan vallen de tags weg.
+  # Zonder deze uitzondering meldt pipeline 3 dat telkens als drift.
+  override_provider {
+    default_tags {
+      tags = {}
+    }
+  }
+
   lifecycle {
     ignore_changes = [source, source_hash, etag]
   }
