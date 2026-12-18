@@ -1,5 +1,11 @@
+# Vaste zones, zodat een nieuwe AZ bij AWS het netwerk niet ongemerkt verandert
 data "aws_availability_zones" "available" {
   state = "available"
+
+  filter {
+    name   = "zone-name"
+    values = ["${var.region}a", "${var.region}b"]
+  }
 }
 
 locals {

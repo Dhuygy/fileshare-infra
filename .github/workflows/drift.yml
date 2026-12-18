@@ -67,7 +67,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.DRIFT_ROLE_ARN }}
           aws-region: eu-north-1
-      - run: pip install --quiet boto3==1.45.3 checkov==3.4.15
+      - run: pip install --quiet checkov==3.4.15 # bevat ook boto3
       - id: check
         run: |
           python scripts/security_check.py > issues.txt || echo "- De controle van de AWS-omgeving is mislukt" >> issues.txt
