@@ -1,0 +1,4 @@
+# Kopieer naar terraform.tfvars en vul in. terraform.tfvars gaat niet mee in Git.
+alert_email    = "jij@voorbeeld.be"
+infra_repo_sub = "repo:GEBRUIKER@123/fileshare-infra@456"
+app_repo_sub   = "repo:GEBRUIKER@123/fileshare-app@789"

@@ -1,0 +1,120 @@
+# Pipeline 3: elke ochtend controleren op drift en securityproblemen
+name: Drift en security
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    container: hashicorp/terraform:1.17.3
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      status: ${{ steps.plan.outputs.status }}
+      changes: ${{ steps.plan.outputs.changes }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_infra_repo_sub: ${{ vars.INFRA_REPO_SUB }}
+      TF_VAR_app_repo_sub: ${{ vars.APP_REPO_SUB }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: true
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.DRIFT_ROLE_ARN }}
+          aws-region: eu-north-1
+      - run: terraform -chdir=terraform init -input=false -backend-config="bucket=${{ vars.STATE_BUCKET }}"
+      - id: plan
+        # Exitcode 0 = geen verschil, 2 = drift, 1 = fout
+        run: |
+          code=0
+          terraform -chdir=terraform plan -input=false -lock=false -detailed-exitcode -out=tfplan || code=$?
+          case "$code" in
+            0) status=ok ;;
+            2) status=drift ;;
+            *) status=fout ;;
+          esac
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" = drift ]; then
+            {
+              echo "changes<<EINDE"
+              terraform -chdir=terraform show -no-color tfplan | grep '^  # ' || true
+              echo "EINDE"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+  security:
+    runs-on: ubuntu-latest
+    container: python:3.13-slim
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      status: ${{ steps.check.outputs.status }}
+      issues: ${{ steps.check.outputs.issues }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.DRIFT_ROLE_ARN }}
+          aws-region: eu-north-1
+      - run: pip install --quiet boto3==1.45.3 checkov==3.4.15
+      - id: check
+        run: |
+          python scripts/security_check.py > issues.txt || echo "- De controle van de AWS-omgeving is mislukt" >> issues.txt
+          checkov --config-file .checkov.yaml || echo "- Checkov vond een probleem in de Terraform-code" >> issues.txt
+          if [ -s issues.txt ]; then status=probleem; else status=ok; fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          {
+            echo "issues<<EINDE"
+            cat issues.txt
+            echo "EINDE"
+          } >> "$GITHUB_OUTPUT"
+
+  report:
+    needs: [drift, security]
+    # Ook rapporteren als een controle zelf mislukt is
+    if: ${{ always() && (needs.drift.outputs.status != 'ok' || needs.security.outputs.status != 'ok') }}
+    runs-on: ubuntu-latest
+    container: python:3.13-slim
+    permissions:
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.DRIFT_ROLE_ARN }}
+          aws-region: eu-north-1
+      - run: pip install --quiet boto3==1.45.3
+      - name: Verstuur het rapport
+        shell: python
+        env:
+          TOPIC: ${{ vars.ALERT_TOPIC_ARN }}
+          DRIFT: ${{ needs.drift.outputs.status || 'fout' }}
+          CHANGES: ${{ needs.drift.outputs.changes }}
+          SECURITY: ${{ needs.security.outputs.status || 'fout' }}
+          ISSUES: ${{ needs.security.outputs.issues }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          import os
+          import boto3
+
+          e = os.environ
+          report = "\n".join([
+              f"Drift: {e['DRIFT']}", e["CHANGES"], "",
+              f"Security: {e['SECURITY']}", e["ISSUES"], "",
+              f"Details: {e['RUN_URL']}",
+          ])
+          with open(e["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(f"```\n{report}\n```\n")
+          boto3.client("sns").publish(
+              TopicArn=e["TOPIC"], Subject="Fileshare: drift of securityprobleem", Message=report
+          )

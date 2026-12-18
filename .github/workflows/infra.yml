@@ -1,0 +1,59 @@
+# Pipeline 1: infrastructuur controleren en daarna pas uitrollen
+name: Infrastructuur
+
+on:
+  push:
+    branches: [main]
+    paths: ["terraform/**", "ansible/**", "app", ".gitmodules", ".checkov.yaml", ".github/workflows/infra.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    container: hashicorp/terraform:1.17.3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: true
+      - run: terraform fmt -check -recursive
+      - run: terraform -chdir=terraform init -backend=false -input=false
+      - run: terraform -chdir=terraform validate
+
+  scan:
+    runs-on: ubuntu-latest
+    container: python:3.13-slim
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - run: pip install --quiet checkov==3.4.15
+      - run: checkov --config-file .checkov.yaml
+
+  apply:
+    needs: [validate, scan]
+    runs-on: ubuntu-latest
+    container: hashicorp/terraform:1.17.3
+    permissions:
+      contents: read
+      id-token: write # nodig voor de OIDC-login op AWS
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+      TF_VAR_infra_repo_sub: ${{ vars.INFRA_REPO_SUB }}
+      TF_VAR_app_repo_sub: ${{ vars.APP_REPO_SUB }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: true
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.INFRA_ROLE_ARN }}
+          aws-region: eu-north-1
+      - run: terraform -chdir=terraform init -input=false -backend-config="bucket=${{ vars.STATE_BUCKET }}"
+      - run: terraform -chdir=terraform plan -input=false -out=tfplan
+      - run: terraform -chdir=terraform apply -input=false tfplan

@@ -1,0 +1,25 @@
+#!/bin/bash
+# Haalt Ansible en de app op en laat de instance zichzelf configureren.
+# Ansible-versie: ${ansible_hash}
+set -euxo pipefail
+export HOME=/root DEBIAN_FRONTEND=noninteractive
+
+apt-get update
+apt-get install -y -o DPkg::Lock::Timeout=300 ansible-core python3-boto3 unzip
+
+mkdir -p /opt/bootstrap
+cd /opt/bootstrap
+python3 - <<'PY'
+import boto3
+
+s3 = boto3.client("s3", region_name="${region}")
+for name in ("ansible.zip", "web.zip"):
+    s3.download_file("${artifacts_bucket}", name, name)
+PY
+
+unzip -oq ansible.zip -d ansible
+ansible-playbook -i localhost, ansible/site.yml \
+  -e aws_region=${region} \
+  -e files_bucket=${files_bucket} \
+  -e files_table=${files_table} \
+  -e password_param=${password_param}

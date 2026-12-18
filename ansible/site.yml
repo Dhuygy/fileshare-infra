@@ -1,0 +1,98 @@
+---
+# Draait lokaal op elke EC2-instance bij het opstarten (zie terraform/templates/user_data.sh.tftpl)
+- name: Configureer de fileshare-webserver
+  hosts: localhost
+  connection: local
+  become: true
+  vars:
+    app_dir: /opt/fileshare
+    app_user: fileshare
+
+  tasks:
+    - name: Installeer Apache en Python
+      ansible.builtin.apt:
+        name: [apache2, python3-venv, python3-setuptools, unzip]
+        update_cache: true
+        lock_timeout: 300
+
+    - name: Maak een aparte gebruiker zonder login
+      ansible.builtin.user:
+        name: "{{ app_user }}"
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+
+    - name: Maak de app-map
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Pak de app uit
+      ansible.builtin.unarchive:
+        src: /opt/bootstrap/web.zip
+        dest: "{{ app_dir }}"
+        remote_src: true
+        mode: "u=rwX,go=rX"
+      notify: Herstart fileshare
+
+    - name: Installeer de Python-packages
+      ansible.builtin.pip:
+        requirements: "{{ app_dir }}/requirements.txt"
+        virtualenv: "{{ app_dir }}/venv"
+        virtualenv_command: python3 -m venv
+      notify: Herstart fileshare
+
+    - name: Installeer de systemd-service
+      ansible.builtin.template:
+        src: fileshare.service.j2
+        dest: /etc/systemd/system/fileshare.service
+        mode: "0644"
+      notify: Herstart fileshare
+
+    - name: Zet de nodige Apache-modules aan
+      ansible.builtin.command:
+        cmd: "a2enmod {{ item }}"
+        creates: "/etc/apache2/mods-enabled/{{ item }}.load"
+      loop: [proxy, proxy_http, headers]
+      notify: Herstart Apache
+
+    - name: Installeer de Apache-configuratie
+      ansible.builtin.template:
+        src: fileshare.conf.j2
+        dest: /etc/apache2/sites-available/000-default.conf
+        mode: "0644"
+      notify: Herstart Apache
+
+    - name: Start de app en Apache
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+        daemon_reload: true
+      loop: [fileshare, apache2]
+
+    - name: Voer herstarts nu uit
+      ansible.builtin.meta: flush_handlers
+
+    - name: Controleer dat de app antwoordt via Apache
+      ansible.builtin.uri:
+        url: http://localhost/health
+      register: health
+      until: health.status == 200
+      retries: 12
+      delay: 5
+
+  handlers:
+    - name: Herstart fileshare
+      ansible.builtin.systemd_service:
+        name: fileshare
+        state: restarted
+        daemon_reload: true
+
+    - name: Herstart Apache
+      ansible.builtin.systemd_service:
+        name: apache2
+        state: restarted

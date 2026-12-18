@@ -1,0 +1,23 @@
+[Unit]
+Description=Fileshare website (gunicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ app_user }}
+WorkingDirectory={{ app_dir }}
+Environment=AWS_REGION={{ aws_region }}
+Environment=BUCKET={{ files_bucket }}
+Environment=TABLE={{ files_table }}
+Environment=PASSWORD_PARAM={{ password_param }}
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart={{ app_dir }}/venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8000 --no-control-socket app:app
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,42 @@
+# Checks die we bewust overslaan, met de reden. Al de rest moet slagen.
+directory: [terraform]
+framework: [terraform]
+compact: true
+quiet: true
+skip-check:
+  # Eigen KMS-sleutels kosten geld. Alles is al versleuteld met sleutels van AWS.
+  - CKV_AWS_119
+  - CKV_AWS_145
+  - CKV_AWS_158
+  - CKV_AWS_173
+  - CKV_AWS_26
+  - CKV_AWS_337
+  # TLS stopt aan API Gateway. De ALB is intern en alleen bereikbaar via de VPC link.
+  - CKV_AWS_2
+  - CKV_AWS_103
+  - CKV_AWS_378
+  - CKV2_AWS_20
+  # Vals alarm: deze regels verwijzen naar een security group, niet naar 0.0.0.0/0.
+  - CKV_AWS_260
+  # De login zit in de app zelf (API-sleutel en wachtwoord).
+  - CKV_AWS_309
+  # Session Manager en schrijfacties zonder ondersteuning voor een beperking per resource.
+  - CKV_AWS_111
+  - CKV_AWS_356
+  # Buiten de scope van een schoolproject: extra logs, replicatie, tracing, code signing, DLQ.
+  - CKV_AWS_18
+  - CKV_AWS_50
+  - CKV_AWS_76
+  - CKV_AWS_91
+  - CKV_AWS_115
+  - CKV_AWS_116
+  - CKV_AWS_117
+  - CKV_AWS_144
+  - CKV_AWS_150
+  - CKV_AWS_272
+  - CKV_AWS_338
+  - CKV2_AWS_11
+  - CKV2_AWS_61
+  - CKV2_AWS_62
+  # Tags op de instances staan in de launch template.
+  - CKV_AWS_153
